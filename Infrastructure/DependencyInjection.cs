@@ -14,12 +14,17 @@ public static class DependencyInjection
 
         // Writes the inverted index to the PostgreSQL database that SearchAPI reads. Swap for
         // InMemoryIndexStore to run a crawl without a database.
-        services.AddSingleton<IIndexStore>(_ => new PostgresIndexStore(SearchDatabase.ConnectionString));
+        // The batch indexer writes one database; it refuses to run against several shards, where the pipeline is needed.
+        services.AddSingleton<IIndexStore>(_ => SearchDatabase.ConnectionStrings.Count > 1
+            ? throw new InvalidOperationException("The batch indexer does not support sharding; run the pipeline roles instead.")
+            : new PostgresIndexStore(SearchDatabase.ConnectionString));
 
         // The pipeline: a message bus between the stages and a writer that lets the database assign ids.
         services.AddSingleton(new RabbitMqOptions());
         services.AddSingleton<IMessageQueue, RabbitMqQueue>();
-        services.AddSingleton<IDocumentWriter>(_ => new PostgresDocumentWriter(SearchDatabase.ConnectionString));
+        // One PostgreSQL database per shard (a single one unless SEARCH_DB_SHARD_HOSTS is set).
+        services.AddSingleton<IDocumentWriter>(_ => new ShardedDocumentWriter(
+            SearchDatabase.ConnectionStrings.Select(c => new PostgresDocumentWriter(c)).ToList()));
         return services;
     }
 }

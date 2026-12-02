@@ -32,7 +32,7 @@ public sealed class PostgresIndexStore : IIndexStore, IDisposable
         foreach (var p in res)
         {
             writer.StartRow();
-            writer.Write(p.Value, NpgsqlDbType.Integer);
+            writer.Write((long)p.Value, NpgsqlDbType.Bigint);
             writer.Write(p.Key, NpgsqlDbType.Text);
         }
         writer.Complete();
@@ -47,7 +47,7 @@ public sealed class PostgresIndexStore : IIndexStore, IDisposable
         foreach (var wordId in wordIds)
         {
             writer.StartRow();
-            writer.Write(wordId, NpgsqlDbType.Integer);
+            writer.Write((long)wordId, NpgsqlDbType.Bigint);
             writer.Write(docId, NpgsqlDbType.Integer);
         }
         writer.Complete();
@@ -75,7 +75,7 @@ public sealed class PostgresIndexStore : IIndexStore, IDisposable
         using var reader = selectCmd.ExecuteReader();
         while (reader.Read())
         {
-            var id = reader.GetInt32(0);
+            var id = (int)reader.GetInt64(0);
             var w = reader.GetString(1);
             res.Add(w, id);
         }

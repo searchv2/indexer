@@ -27,13 +27,23 @@ public sealed class FileSystemDocumentSource : IDocumentSource
     /// Reads a file named in a queue message. Only files inside <see cref="IndexerOptions.Folder"/>
     /// are read, so a message cannot make a worker read an arbitrary path.
     /// </summary>
-    public string Read(string url)
+    public string Read(string url) => File.ReadAllText(CheckedPath(url));
+
+    public DocumentReference? Reference(string url)
+    {
+        var path = CheckedPath(url);
+        return File.Exists(path) ? new DocumentReference(path, File.GetCreationTime(path).ToString()) : null;
+    }
+
+    private string CheckedPath(string url)
     {
         var root = Path.GetFullPath(_options.Folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(url);
         if (!path.StartsWith(root, StringComparison.Ordinal))
             throw new InvalidOperationException($"{url} is outside the document folder.");
-        return File.ReadAllText(path);
+        if (!_options.Extensions.Contains(Path.GetExtension(path)))
+            throw new InvalidOperationException($"{url} is not one of the indexed file types ({string.Join(", ", _options.Extensions)}).");
+        return path;
     }
 
     private IEnumerable<FileInfo> EnumerateFiles(DirectoryInfo dir)

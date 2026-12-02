@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddTransient<IndexingPipeline>();
         services.AddTransient<TokenizerWorker>();
         services.AddTransient<WriterWorker>();
+        services.AddTransient<DocumentSubmitter>();
         return services;
     }
 }

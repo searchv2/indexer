@@ -33,6 +33,8 @@ public static class IndexerMetrics
             "How long the last pipeline run took, from clearing the index to the last document stored.");
         Meter.CreateObservableGauge("searchv2.indexing.run.throughput", () => Last(r => r.Indexed / Math.Max(r.Elapsed.TotalSeconds, 0.001)), "{document}/s",
             "Documents stored per second during the last pipeline run.");
+        Meter.CreateObservableGauge("searchv2.indexing.run.shard.documents", () => LastPerShard(), "{document}",
+            "Documents each database shard held when the last pipeline run finished (one shard for a single database).");
         Meter.CreateObservableGauge("searchv2.indexing.run.documents", () => LastOutcomes(), "{document}",
             "Documents of the last pipeline run, by outcome (indexed or failed).");
     }
@@ -53,6 +55,15 @@ public static class IndexerMetrics
         var run = _lastRun;
         if (run is not null)
             yield return new Measurement<double>(value(run), RunTags(run));
+    }
+
+    private static IEnumerable<Measurement<double>> LastPerShard()
+    {
+        var run = _lastRun;
+        if (run is null)
+            yield break;
+        for (var shard = 0; shard < run.DocumentsPerShard.Count; shard++)
+            yield return new Measurement<double>(run.DocumentsPerShard[shard], new KeyValuePair<string, object?>("shard", shard.ToString()));
     }
 
     private static IEnumerable<Measurement<double>> LastOutcomes()

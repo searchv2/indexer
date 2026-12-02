@@ -41,7 +41,10 @@ internal sealed class FakeWriter : IDocumentWriter
     public void ResetSchema() => Calls.Add("reset");
     public void Write(string url, string createdAt, IReadOnlyCollection<string> words) =>
         Written.Add((url, createdAt, words.ToArray()));
+    public HashSet<string> Indexed { get; } = new();
+    public bool Remove(string url) { Calls.Add($"remove {url}"); return Indexed.Remove(url); }
     public int DocumentCount => Volatile.Read(ref Count);
+    public IReadOnlyList<int> DocumentCountPerShard => new[] { DocumentCount };
 }
 
 internal sealed class FakeSource : IDocumentSource
@@ -53,4 +56,6 @@ internal sealed class FakeSource : IDocumentSource
     public IEnumerable<DocumentReference> EnumerateReferences() =>
         Files.Keys.Select(k => new DocumentReference(k, "2026-01-01"));
     public string Read(string url) => Files[url];
+    public DocumentReference? Reference(string url) =>
+        Files.ContainsKey(url) ? new DocumentReference(url, "2026-01-01") : null;
 }

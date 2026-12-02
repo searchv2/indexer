@@ -63,6 +63,7 @@ public class PipelineTests
 
         Assert.Equal(3, result.Published);
         Assert.Equal(3, result.Indexed);
+        Assert.Equal(new[] { 3 }, result.DocumentsPerShard);
         Assert.Equal(0, result.Failed);
         Assert.Equal(new[] { "reset" }, writer.Calls);
         // The index is reset after the queues are purged and before the first message is published.

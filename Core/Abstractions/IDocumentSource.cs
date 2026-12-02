@@ -16,4 +16,10 @@ public interface IDocumentSource
 
     /// <summary>Reads the text of one document found by <see cref="EnumerateReferences"/> (used by the tokenizer stage).</summary>
     string Read(string url);
+
+    /// <summary>
+    /// The reference for one document, or null if the file no longer exists. Throws if <paramref name="url"/>
+    /// is outside the document folder or is not a document type, like <see cref="Read"/>.
+    /// </summary>
+    DocumentReference? Reference(string url);
 }

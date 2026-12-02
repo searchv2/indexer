@@ -1,11 +1,13 @@
 using Npgsql;
+using Shared;
 using Indexer.Core.Abstractions;
 
 namespace Indexer.Infrastructure.Persistence;
 
 /// <summary>
-/// Writes one document per transaction, with database-assigned ids, so any number of writer
-/// workers can run at the same time. Does not touch the schema unless <see cref="ResetSchema"/> is called.
+/// Writes one document per transaction to ONE database (one shard), so any number of writer workers can run at the
+/// same time. The shard numbers its documents; a word's id is derived from the word, so it is the same on every
+/// shard. Does not touch the schema unless <see cref="ResetSchema"/> is called.
 /// </summary>
 public sealed class PostgresDocumentWriter : IDocumentWriter, IDisposable
 {
@@ -29,6 +31,8 @@ public sealed class PostgresDocumentWriter : IDocumentWriter, IDisposable
             return (int)cmd.ExecuteScalar()!;
         }
     }
+
+    public IReadOnlyList<int> DocumentCountPerShard => new[] { DocumentCount };
 
     public void Write(string url, string createdAt, IReadOnlyCollection<string> words)
     {
@@ -61,23 +65,65 @@ public sealed class PostgresDocumentWriter : IDocumentWriter, IDisposable
 
         if (names.Length > 0)
         {
-            using (var cmd = new NpgsqlCommand(
-                "INSERT INTO word(name) SELECT unnest(@names) ON CONFLICT (name) DO NOTHING", connection, transaction))
-            {
-                cmd.Parameters.AddWithValue("names", names);
-                cmd.ExecuteNonQuery();
-            }
+            InsertWords(connection, transaction, names);
 
-            using (var cmd = new NpgsqlCommand(
-                "INSERT INTO occ(wordId, docId) SELECT id, @docId FROM word WHERE name = ANY(@names)", connection, transaction))
-            {
-                cmd.Parameters.AddWithValue("docId", docId);
-                cmd.Parameters.AddWithValue("names", names);
-                cmd.ExecuteNonQuery();
-            }
+            using var cmd = new NpgsqlCommand(
+                "INSERT INTO occ(wordId, docId) SELECT unnest(@wordIds), @docId", connection, transaction);
+            cmd.Parameters.AddWithValue("docId", docId);
+            cmd.Parameters.AddWithValue("wordIds", names.Select(n => WordId.For(n)).ToArray());
+            cmd.ExecuteNonQuery();
         }
 
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// Makes sure the words exist on this shard, without writing a document. A sharded index keeps the whole word
+    /// dictionary on every shard, so the shards that do not get the document call this.
+    /// </summary>
+    public void EnsureWords(IReadOnlyCollection<string> words)
+    {
+        if (words.Count == 0)
+            return;
+        using var connection = _dataSource.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        InsertWords(connection, transaction, words.Order(StringComparer.Ordinal).ToArray());
+        transaction.Commit();
+    }
+
+    // ON CONFLICT (name) only: a different word that happens to have the same id breaks the primary key and
+    // fails loudly, instead of being skipped.
+    private static void InsertWords(NpgsqlConnection connection, NpgsqlTransaction transaction, string[] sortedNames)
+    {
+        using var cmd = new NpgsqlCommand(
+            "INSERT INTO word(id, name) SELECT * FROM unnest(@ids, @names) ON CONFLICT (name) DO NOTHING",
+            connection, transaction);
+        cmd.Parameters.AddWithValue("ids", sortedNames.Select(n => WordId.For(n)).ToArray());
+        cmd.Parameters.AddWithValue("names", sortedNames);
+        cmd.ExecuteNonQuery();
+    }
+
+    public bool Remove(string url)
+    {
+        using var connection = _dataSource.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+
+        // Occurrences reference the document, so they go first.
+        using (var cmd = new NpgsqlCommand("DELETE FROM occ WHERE docId = (SELECT id FROM document WHERE url = @url)", connection, transaction))
+        {
+            cmd.Parameters.AddWithValue("url", url);
+            cmd.ExecuteNonQuery();
+        }
+
+        int removed;
+        using (var cmd = new NpgsqlCommand("DELETE FROM document WHERE url = @url", connection, transaction))
+        {
+            cmd.Parameters.AddWithValue("url", url);
+            removed = cmd.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return removed > 0;
     }
 
     public void Dispose() => _dataSource.Dispose();

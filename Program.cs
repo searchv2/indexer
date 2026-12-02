@@ -29,6 +29,7 @@ using var meterProvider = string.IsNullOrEmpty(Environment.GetEnvironmentVariabl
 //   pipeline   coordinate a reindex through the message bus: reset the index, publish every file, wait for the workers
 //   tokenizer  worker: read a discovered file and extract its words
 //   writer     worker: store a tokenized document in PostgreSQL
+//   submit     update the index for one added, changed or deleted file: submit <path>
 // The console is one way to trigger a crawl. A future "enough documents uploaded" or
 // batch-update trigger would be another adapter calling the same use case.
 var role = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("INDEXER_ROLE") ?? "batch";
@@ -74,8 +75,25 @@ switch (role)
         Console.WriteLine("Writer worker stopped.");
         break;
 
+    case "submit":
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: submit <path to the document>");
+            return 2;
+        }
+        var outcome = await provider.GetRequiredService<DocumentSubmitter>().SubmitAsync(args[1], shutdown.Token);
+        Console.WriteLine(outcome switch
+        {
+            SubmitOutcome.Queued => $"Queued {args[1]}; a tokenizer and a writer will update the index.",
+            SubmitOutcome.Removed => $"{args[1]} no longer exists; removed it from the index.",
+            _ => $"{args[1]} does not exist and is not in the index; nothing to do.",
+        });
+        if (outcome == SubmitOutcome.NothingToDo)
+            return 1;
+        break;
+
     default:
-        Console.Error.WriteLine($"Unknown role '{role}'. Use batch, pipeline, tokenizer or writer.");
+        Console.Error.WriteLine($"Unknown role '{role}'. Use batch, pipeline, tokenizer, writer or submit.");
         return 2;
 }
 

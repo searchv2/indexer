@@ -86,7 +86,9 @@ dotnet build
    `Host=localhost;Port=5432;Database=searchengine;Username=searcher;Gss Encryption Mode=Disable`)
    and `SEARCH_DB_PASSWORD`, or switch the store in
    `Infrastructure/DependencyInjection.cs` to `InMemoryIndexStore`. Each run
-   drops and recreates the index tables.
+   drops and recreates the index tables. To split the index over several databases, set `SEARCH_DB_SHARD_HOSTS`
+   (comma-separated hosts, in shard order, the same as SearchAPI's); the pipeline roles then route each document to
+   its shard. The `batch` role works on one database only.
 3. Run the indexer:
 
    ```bash
